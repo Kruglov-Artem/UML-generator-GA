@@ -5,14 +5,18 @@ from __future__ import annotations
 import base64
 import hmac
 import json
+import logging
 import re
 import zlib
 from dataclasses import dataclass
 from http.client import HTTPException
 from pathlib import Path
 from threading import Event
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
+
+LOGGER = logging.getLogger(__name__)
 
 # Здесь перечислены доступные модели, типы диаграмм и сообщения, которые приложение показывает в
 # предусмотренных случаях.
@@ -357,6 +361,7 @@ class PlantUML:
     # к диаграмме.
     def __init__(self, url: str, timeout: float):
         self.url = url.rstrip("/")
+        self.host = urlsplit(self.url).hostname
         self.timeout = timeout
 
     # Запрашивает изображение и отличает ошибку синтаксиса от сбоя сервера или соединения.
@@ -375,7 +380,10 @@ class PlantUML:
                     raise fault
                 # Если сервер обозначил ответ как файл другого формата, считаем, что изображение
                 # получить не удалось.
-                if response.headers.get_content_type() != "image/png":
+                content_type = response.headers.get_content_type()
+                if content_type != "image/png":
+                    LOGGER.warning("PlantUML host=%s HTTP %s, expected image/png, got %s",
+                                   self.host, response.status, content_type)
                     raise RendererUnavailable
                 image = response.read(max_bytes + 1)
         # Если сервер вернул ошибку HTTP, проверяем, содержит ли она сообщение о синтаксисе.
@@ -387,13 +395,20 @@ class PlantUML:
             # сбой получения изображения.
             if fault is not None:
                 raise fault from None
+            LOGGER.warning("PlantUML host=%s HTTP %s", self.host, error.code)
             raise RendererUnavailable from None
         # Если были проблемы с соединением или форматом данных, сообщаем о сбое PlantUML.
-        except (OSError, HTTPException, ValueError):
+        except (OSError, HTTPException, ValueError) as error:
+            cause = error.reason if isinstance(error, URLError) else error
+            # В журнал пишем только имя сервера и тип сбоя. Полный адрес содержит текст диаграммы.
+            LOGGER.warning("PlantUML host=%s connection/read error: %s (errno=%s)",
+                           self.host, type(cause).__name__, getattr(cause, "errno", None))
             raise RendererUnavailable from None
         # Если файл слишком большой или у него нет характерного начала PNG, не передаём его в
         # интерфейс.
         if len(image) > max_bytes or not image.startswith(PNG_SIGNATURE):
+            LOGGER.warning("PlantUML host=%s invalid PNG (bytes=%s, limit=%s)",
+                           self.host, len(image), max_bytes)
             raise RendererUnavailable
         return image
 
