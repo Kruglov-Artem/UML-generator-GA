@@ -111,6 +111,7 @@ class Settings:
     plantuml_url: str
     openai_timeout_seconds: float
     plantuml_timeout_seconds: float
+    plantuml_managed: bool = False
 
     # Читает config.json, преобразует его содержимое в настройки приложения и проверяет значения по
     # умолчанию.
@@ -343,11 +344,15 @@ def encode_plantuml(source: str) -> str:
 
 # По ответу PlantUML определяет, сообщил ли сервер о синтаксической ошибке.
 def syntax_error(headers, status: int, source: str) -> RendererSyntaxError | None:
+    # Статусы 5xx означают сбой сервера, даже если он передал пояснение в заголовке диаграммы.
+    if status >= 500:
+        return None
     position = headers.get("X-PlantUML-Diagram-Error-Line", "").split(",")[0].strip()
     # Заголовки ошибки или код ответа 400 указывают, что сервер не принял исходник.
     if headers.get("X-PlantUML-Diagram-Error") or position or status == 400:
-        # Сервер начинает отсчёт с нуля, а пользователь видит номера строк с единицы.
-        line = int(position) + 1 if position.isdecimal() else None
+        # PicoWeb уже считает с единицы. Обычный PlantUML Server отсчитывает строки с нуля.
+        is_picoweb = headers.get("Server", "").startswith("PlantUML PicoWebServer")
+        line = int(position) + (0 if is_picoweb else 1) if position.isdecimal() else None
         # Если полученный номер выходит за пределы исходника, оставляем номер неизвестным.
         if line is not None and not 1 <= line <= len(source.splitlines()):
             line = None
@@ -364,6 +369,10 @@ class PlantUML:
         self.host = urlsplit(self.url).hostname
         self.timeout = timeout
 
+    # Открывает HTTP-соединение с адресом PlantUML на заданное время.
+    def _open(self, request: Request):
+        return urlopen(request, timeout=self.timeout)
+
     # Запрашивает изображение и отличает ошибку синтаксиса от сбоя сервера или соединения.
     def render(self, source: str) -> bytes:
         request = Request(f"{self.url}/png/{encode_plantuml(source)}", headers={"Accept": "image/png"})
@@ -372,7 +381,7 @@ class PlantUML:
         # Пробуем получить ответ от PlantUML и проверить его содержимое.
         try:
             # Держим соединение открытым только на время чтения ответа.
-            with urlopen(request, timeout=self.timeout) as response:
+            with self._open(request) as response:
                 fault = syntax_error(response.headers, response.status, source)
                 # Если в успешном HTTP-ответе всё равно есть сведения о синтаксической ошибке,
                 # передаём их вызывающему коду.

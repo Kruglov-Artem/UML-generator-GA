@@ -1,7 +1,8 @@
 {
   "default_model": "gpt-4o-mini",
   "default_temperature": 0.5,
-  "plantuml_url": "https://www.plantuml.com/plantuml",
+  "plantuml_url": "http://127.0.0.1/plantuml",
+  "plantuml_managed": true,
   "openai_timeout_seconds": 75,
   "plantuml_timeout_seconds": 15
 }

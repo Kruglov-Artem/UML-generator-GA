@@ -6,6 +6,7 @@ from threading import Event
 
 import streamlit as st
 
+from plantuml_local import LocalPlantUML
 from uml import MODELS, OpenAI, PlantUML, Result, Settings, generate, password_matches, read_env
 
 # Ищем настройки и файл .env в той же папке, где лежит app.py. Папка, из которой запустили команду,
@@ -24,6 +25,12 @@ class PendingGeneration:
 @st.cache_resource
 def generation_workers() -> ThreadPoolExecutor:
     return ThreadPoolExecutor()
+
+
+# Хранит один сервер PicoWeb для всех вкладок, чтобы он не запускался заново при каждом действии.
+@st.cache_resource
+def managed_renderer(url: str, timeout: float) -> LocalPlantUML:
+    return LocalPlantUML(url, timeout, ROOT / "plantuml.jar")
 
 
 # Обновляет только статус обработки. При завершении или отмене обновляет всю страницу.
@@ -158,7 +165,11 @@ def main() -> None:
     # Готовим два обращения к сервисам. Ключ OpenAI берём из .env, а адрес PlantUML и время ожидания
     # берём из настроек.
     ai = OpenAI(env.get("OPENAI_API_KEY", ""), settings.openai_timeout_seconds)
-    renderer = PlantUML(settings.plantuml_url, settings.plantuml_timeout_seconds)
+    # Облачная копия запускает свой сервер. При внешнем сервере используем указанный адрес напрямую.
+    if settings.plantuml_managed:
+        renderer = managed_renderer(settings.plantuml_url, settings.plantuml_timeout_seconds)
+    else:
+        renderer = PlantUML(settings.plantuml_url, settings.plantuml_timeout_seconds)
 
     # Каталог моделей и значение по умолчанию определяют содержимое выпадающего списка.
     model = st.selectbox("Модель", MODELS, index=MODELS.index(settings.default_model))
