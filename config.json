@@ -1,0 +1,7 @@
+{
+  "default_model": "gpt-4o-mini",
+  "default_temperature": 0.5,
+  "plantuml_url": "https://www.plantuml.com/plantuml",
+  "openai_timeout_seconds": 75,
+  "plantuml_timeout_seconds": 15
+}
