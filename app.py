@@ -91,6 +91,31 @@ def mark_editor_change() -> None:
     st.session_state.editor_changed = True
 
 
+# Позволяет выбрать, какой файл скачать. Закрытие окна не меняет запрос и результат во вкладке.
+@st.dialog("Сохранить результат")
+def save_result(result: Result) -> None:
+    choice = st.radio("Что вы хотите сохранить?", ("Диаграмму (.png)", "Код PlantUML (.puml)"), index=0)
+    # Для диаграммы отдаём полученный PNG. Для кода создаём текстовый файл в кодировке UTF-8.
+    if choice == "Диаграмму (.png)":
+        data, filename, mime = result.image, "diagram.png", "image/png"
+        # При ошибке визуализации пользователь всё равно может выбрать и скачать исходный код.
+        if data is None:
+            st.info("Изображение недоступно. Выберите код PlantUML, чтобы сохранить его.")
+    else:
+        data = result.code.encode("utf-8") if result.code is not None else None
+        filename, mime = "diagram.puml", "text/plain; charset=utf-8"
+
+    confirm, cancel = st.columns(2)
+    downloaded = confirm.download_button(
+        "Подтвердить", data=data or b"", file_name=filename, mime=mime,
+        type="primary", disabled=data is None,
+    )
+    cancelled = cancel.button("Отмена", key="cancel_save_dialog")
+    # После скачивания или отмены обновляем страницу, чтобы закрыть окно.
+    if downloaded or cancelled:
+        st.rerun()
+
+
 # Выводит то, что удалось получить после запроса или правки кода.
 def display_result(result: Result, *, pending: bool) -> None:
     # Если произошла ошибка, показываем её под полем запроса, перед остальной частью результата.
@@ -108,6 +133,9 @@ def display_result(result: Result, *, pending: bool) -> None:
     st.text_area("Код PlantUML", value=None, key="plantuml_editor", height=270, on_change=mark_editor_change,
                  disabled=pending,
                  help="Чтобы применить правки, выйдите из поля или нажмите Ctrl+Enter.")
+    # Открываем выбор формата для готового результата, пока не идёт новый запрос.
+    if st.button("Сохранить", disabled=pending):
+        save_result(result)
     # Показываем изображение, только если сервер вернул его успешно.
     if result.image is not None:
         st.image(result.image)
