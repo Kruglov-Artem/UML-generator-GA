@@ -110,7 +110,9 @@ def save_result(result: Result) -> None:
         "Подтвердить", data=data or b"", file_name=filename, mime=mime,
         type="primary", disabled=data is None,
     )
-    cancelled = cancel.button("Отмена", key="cancel_save_dialog")
+    # Прижимаем отмену к правому краю нижней строки.
+    with cancel.container(horizontal=True, horizontal_alignment="right"):
+        cancelled = st.button("Отмена", key="cancel_save_dialog")
     # После скачивания или отмены обновляем страницу, чтобы закрыть окно.
     if downloaded or cancelled:
         st.rerun()
@@ -133,9 +135,6 @@ def display_result(result: Result, *, pending: bool) -> None:
     st.text_area("Код PlantUML", value=None, key="plantuml_editor", height=270, on_change=mark_editor_change,
                  disabled=pending,
                  help="Чтобы применить правки, выйдите из поля или нажмите Ctrl+Enter.")
-    # Открываем выбор формата для готового результата, пока не идёт новый запрос.
-    if st.button("Сохранить", disabled=pending):
-        save_result(result)
     # Показываем изображение, только если сервер вернул его успешно.
     if result.image is not None:
         st.image(result.image)
@@ -210,12 +209,16 @@ def main() -> None:
     if not temperature_supported:
         st.caption("gpt-5-mini не поддерживает настройку температуры.")
     pending = "pending_generation" in st.session_state
+    result = st.session_state.get("result")
+    can_save = not pending and result is not None and result.code is not None
     # Текст запроса можно дописывать во время обработки. Повторную отправку включаем после завершения
     # или отмены текущего запроса.
     with st.form("generate"):
         query = st.text_area("Запрос", height=160,
                              placeholder="Опишите процесс, укажите тип диаграммы или вставьте PlantUML")
-        submitted = st.form_submit_button("Построить диаграмму", disabled=pending)
+        with st.container(horizontal=True):
+            submitted = st.form_submit_button("Построить диаграмму", disabled=pending)
+            save_requested = st.form_submit_button("Сохранить результат", disabled=not can_save)
 
     # Забираем отметку о правке редактора и сразу удаляем её, чтобы та же правка не отправилась
     # повторно.
@@ -240,6 +243,10 @@ def main() -> None:
             )
             st.session_state.pending_generation = PendingGeneration(future, cancelled)
             st.rerun()
+
+    # Кнопка сохранения открывает окно для готового результата без нового запроса к сервисам.
+    if save_requested and can_save:
+        save_result(result)
 
     # Пока идёт обработка, показываем статус и кнопку отмены под полем запроса.
     if pending:
